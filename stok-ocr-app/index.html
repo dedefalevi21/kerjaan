@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stok Kedai OCR - Copy Data Buku Stok</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #f5f7fa; color: #1f2937; }
+  .container { max-width: 1000px; margin: 0 auto; padding: 20px; }
+  header { background: #1e3a8a; color: #fff; padding: 16px 20px; border-radius: 10px 10px 0 0; margin-bottom: 20px; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  header p { margin: 4px 0 0; opacity: 0.9; font-size: 0.9rem; }
+
+  .card { background: #fff; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); padding: 20px; margin-bottom: 20px; }
+  .card h2 { margin-top: 0; font-size: 1rem; color: #1e3a8a; border-bottom: 2px solid #e5e7eb; padding-bottom: 8px; }
+
+  .upload-area { border: 2px dashed #cbd5e1; border-radius: 10px; padding: 30px 20px; text-align: center; margin-bottom: 15px; background: #f8fafc; cursor: pointer; transition: border 0.2s; }
+  .upload-area:hover { border-color: #1e3a8a; }
+  .upload-area input[type="file"] { display: none; }
+  .upload-btn { display: inline-block; background: #1e3a8a; color: #fff; padding: 10px 22px; border-radius: 6px; font-weight: 600; margin-bottom: 10px; }
+  .hint { color: #64748b; font-size: 0.9rem; margin-top: 8px; }
+
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 15px; }
+  button { padding: 10px 18px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; transition: background 0.2s; }
+  button.primary { background: #1e3a8a; color: #fff; }
+  button.primary:disabled { opacity: 0.6; cursor: not-allowed; }
+  button.secondary { background: #e2e8f0; color: #334155; }
+  button.secondary:hover { background: #cbd5e1; }
+  button.success { background: #15803d; color: #fff; }
+  button.success:hover { background: #166534; }
+  button.danger { background: #dc2626; color: #fff; }
+  button.danger:hover { background: #b91c1c; }
+
+  .status { margin: 10px 0; font-size: 0.9rem; color: #64748b; min-height: 1.2em; }
+  .status .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #1e3a8a; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+  th, td { border: 1px solid #cbd5e1; padding: 8px 6px; text-align: left; }
+  th { background: #eef2f7; color: #1e3a8a; position: sticky; top: 0; z-index: 2; white-space: nowrap; }
+  td input { width: 100%; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 6px; font-size: 0.85rem; background: #fff; }
+  td input:focus { outline: none; border-color: #1e3a8a; background: #fef3c7; }
+  td.col-num { text-align: center; width: 40px; }
+  td.actions-col { text-align: center; width: 60px; }
+  .row-index { font-weight: 700; color: #1e3a8a; }
+
+  .downloads { display: flex; gap: 10px; margin-top: 10px; }
+  .empty { text-align: center; color: #94a3b8; padding: 40px 20px; }
+
+  .warning { background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; padding: 10px 14px; border-radius: 6px; margin-bottom: 15px; font-size: 0.9rem; }
+  .lang-select { padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.9rem; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>📒 Stok Kedai OCR</h1>
+    <p>Ambil foto buku stok kedai → data ditulis otomatis → unduh sebagai Excel atau CSV</p>
+  </header>
+
+  <div class="card">
+    <h2>1. Unggah Foto Buku Stok</h2>
+    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <div class="upload-btn">📁 Pilih Foto</div>
+      <input type="file" id="fileInput" accept="image/*" capture="environment">
+      <div class="hint">Atau seret foto ke area ini. Dukungan: JPG, PNG, WebP. Semua proses OCR dilakukan di browser Anda, foto tidak keluar dari komputer/HP.</div>
+    </div>
+    <div id="previewImg" style="display:none; margin-top:15px; text-align:center;">
+      <img id="imgPreview" src="" style="max-width:100%; max-height:300px; border:1px solid #ddd; border-radius:8px;">
+    </div>
+  </div>
+
+  <div class="warning">
+    <strong>Penting:</strong> Hasil OCR belum 100% sempurna (tergantung kejelasan foto dan tulisan tangan). <strong>Harap periksa tabel di bawah sebelum mengunduh.</strong> Anda bisa mengedit setiap sel langsung.
+  </div>
+
+  <div class="card">
+    <h2>2. Hasil OCR &amp; Edit Data</h2>
+    <div class="actions">
+      <label style="margin:0; display:flex; align-items:center; gap:6px;">
+        Bahasa OCR:
+        <select id="langSelect" class="lang-select">
+          <option value="ind+eng">Indonesia + Inggris</option>
+          <option value="eng">Inggris saja</option>
+          <option value="ind">Indonesia saja</option>
+        </select>
+      </label>
+      <button class="secondary" id="btnReOcr" disabled onclick="runOcr()">Ulangi OCR</button>
+      <button class="secondary" onclick="addRow()">+ Tambah Baris</button>
+      <button class="danger" onclick="clearTable()">🗑️ Kosongkan Tabel</button>
+    </div>
+    <div id="status" class="status">Siap. Silakan unggah foto terlebih dahulu.</div>
+
+    <div style="overflow-x:auto;">
+      <table id="resultTable">
+        <thead>
+          <tr>
+            <th style="width:40px;">NO</th>
+            <th>Nama Barang</th>
+            <th style="width:80px;">Qty</th>
+            <th style="width:90px;">Satuan</th>
+            <th style="width:100px;">Stock Awal</th>
+            <th style="width:100px;">Masuk</th>
+            <th style="width:100px;">Stock Akhir</th>
+            <th style="width:120px;">Keterangan</th>
+            <th style="width:50px;">Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+
+    <div id="downloadBox" class="downloads" style="display:none;">
+      <button class="success" onclick="downloadExcel()">📥 Unduh Excel (.xlsx)</button>
+      <button class="secondary" onclick="downloadCsv()">📄 Unduh CSV</button>
+      <button class="secondary" onclick="copyCsv()">📋 Salin CSV</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tesseract.js (OCR di browser) -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<!-- SheetJS (Excel export) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<script>
+const fileInput = document.getElementById('fileInput');
+const uploadArea = document.getElementById('uploadArea');
+const previewImg = document.getElementById('imgPreview');
+const previewContainer = document.getElementById('previewImg');
+const status = document.getElementById('status');
+const btnReOcr = document.getElementById('btnReOcr');
+const langSelect = document.getElementById('langSelect');
+const tableBody = document.getElementById('tableBody');
+const downloadBox = document.getElementById('downloadBox');
+
+let currentImage = null;
+let tesseractWorker = null;
+let originalOcrWords = []; // {text, bbox:[x0,y0,x1,y1]}
+
+const COLUMNS = ['NO','Nama Barang','Qty','Satuan','Stock Awal','Masuk','Stock Akhir','Keterangan'];
+
+// ---------- UI Helpers ----------
+function setStatus(msg, loading=false) {
+  status.innerHTML = loading ? '<span class="spinner"></span>'+msg : msg;
+}
+
+function showTable(rows) {
+  tableBody.innerHTML = '';
+  if (rows.length === 0) {
+    tableBody.innerHTML = '<tr><td colspan="9" class="empty">Belum ada data. Silakan unggah foto dan jalankan OCR.</td></tr>';
+    downloadBox.style.display = 'none';
+    return;
+  }
+  rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="col-num row-index">${i+1}</td>
+      ${COLUMNS.slice(1).map((col, ci) => {
+        const val = row[col] || '';
+        return `<td><input data-row="${i}" data-col="${col}" value="${escapeHtml(val)}" onchange="updateCell(this)"></td>`;
+      }).join('')}
+      <td class="actions-col"><button class="danger" style="padding:4px 8px;font-size:0.8rem;" onclick="removeRow(${i})">×</button></td>
+    `;
+    tableBody.appendChild(tr);
+  });
+  downloadBox.style.display = 'flex';
+}
+
+function escapeHtml(t) {
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));
+}
+
+function updateCell(el) {
+  // in-place edit already updates value; we just read from DOM on download
+}
+
+// ---------- Upload ----------
+uploadArea.addEventListener('dragover', (e)=>{ e.preventDefault(); uploadArea.style.borderColor='#1e3a8a'; });
+uploadArea.addEventListener('dragleave', ()=>{ uploadArea.style.borderColor='#cbd5e1'; });
+uploadArea.addEventListener('drop', (e)=>{ e.preventDefault(); uploadArea.style.borderColor='#cbd5e1'; handleFiles(e.dataTransfer.files); });
+
+fileInput.addEventListener('change', (e)=> handleFiles(e.target.files));
+
+function handleFiles(files) {
+  if (!files.length) return;
+  const f = files[0];
+  if (!f.type.startsWith('image/')) { alert('Harap pilih file gambar.'); return; }
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    currentImage = ev.target.result;
+    previewImg.src = currentImage;
+    previewContainer.style.display = 'block';
+    btnReOcr.disabled = false;
+    setStatus('Foto siap. Klik "Proses OCR" untuk membaca data.');
+    downloadBox.style.display = 'none';
+  };
+  reader.readAsDataURL(f);
+}
+
+// ---------- OCR ----------
+async function initWorker() {
+  if (tesseractWorker) return tesseractWorker;
+  tesseractWorker = Tesseract.createWorker({
+    logger: m => {
+      if (m.status === 'recognizing text') setStatus('Sedang membaca teks... (' + Math.round(m.progress*100) + '%)', true);
+    }
+  });
+  await tesseractWorker.load();
+  await tesseractWorker.loadLanguage(langSelect.value);
+  await tesseractWorker.initialize(langSelect.value);
+  return tesseractWorker;
+}
+
+langSelect.addEventListener('change', async ()=>{
+  if (tesseractWorker) {
+    await tesseractWorker.terminate();
+    tesseractWorker = null;
+  }
+  if (currentImage) setStatus('Bahasa diubah. Siap untuk OCR ulang.');
+});
+
+async function runOcr() {
+  if (!currentImage) { setStatus('Silakan unggah foto terlebih dahulu.'); return; }
+  setStatus('Memulai OCR...', true);
+  btnReOcr.disabled = true;
+  try {
+    const worker = await initWorker();
+    const res = await worker.recognize(currentImage);
+    originalOcrWords = res.data.words || [];
+    const table = parseTableFromWords(originalOcrWords);
+    showTable(table);
+    setStatus(`OCR selesai. ${table.length} baris terdeteksi. Silakan periksa dan edit sebelum unduh.`);
+  } catch (err) {
+    console.error(err);
+    setStatus('Gagal menjalankan OCR: ' + err.message);
+  } finally {
+    btnReOcr.disabled = false;
+  }
+}
+
+// ---------- Table Parsing from OCR words ----------
+function parseTableFromWords(words) {
+  if (!words.length) return [];
+
+  // 1. Sort words by center-Y then center-X
+  const sorted = words.map(w => {
+    const [x0,y0,x1,y1] = w.bbox;
+    return { text: w.text, x0, y0, x1, y1, cx: (x0+x1)/2, cy: (y0+y1)/2 };
+  }).sort((a,b) => {
+    const dy = a.cy - b.cy;
+    if (Math.abs(dy) < 12) return a.cx - b.cx;
+    return dy;
+  });
+
+  // 2. Cluster into lines by cy proximity
+  const lines = [];
+  let cur = [];
+  let lastCy = null;
+  for (const w of sorted) {
+    if (lastCy === null || Math.abs(w.cy - lastCy) < 14) {
+      cur.push(w);
+      lastCy = w.cy;
+    } else {
+      lines.push(cur); cur=[w]; lastCy = w.cy;
+    }
+  }
+  if (cur.length) lines.push(cur);
+
+  // 3. Detect header line: line containing 'Nama' or 'Barang' or 'Stock'
+  let headerLineIdx = -1;
+  for (let i=0;i<lines.length;i++) {
+    const joined = lines[i].map(w=>w.text).join(' ').toLowerCase();
+    if (joined.includes('nama') || joined.includes('barang') || joined.includes('stock')) {
+      headerLineIdx = i; break;
+    }
+  }
+
+  // Determine column X-centers from header
+  let colCenters = [];
+  if (headerLineIdx >= 0) {
+    const hwords = lines[headerLineIdx].slice().sort((a,b)=>a.cx-b.cx);
+    // Merge nearby header words into column labels
+    const headers = [];
+    let curH = [];
+    let lastCx = null;
+    for (const w of hwords) {
+      if (lastCx === null || Math.abs(w.cx - lastCx) < 60) {
+        curH.push(w); lastCx = w.cx;
+      } else {
+        headers.push(curH); curH=[w]; lastCx = w.cx;
+      }
+    }
+    if (curH.length) headers.push(curH);
+    colCenters = headers.map(g => g.reduce((s,w)=>s+w.cx,0)/g.length);
+  } else {
+    // Fallback: estimate 8 equal columns across width
+    const maxX = Math.max(...sorted.map(w=>w.x1));
+    const minX = Math.min(...sorted.map(w=>w.x0));
+    const step = (maxX - minX) / 8;
+    for (let i=0;i<8;i++) colCenters.push(minX + step*(i+0.5));
+  }
+
+  // 4. Assign data lines to columns
+  const dataLines = headerLineIdx >= 0 ? lines.slice(headerLineIdx+1) : lines;
+  const rows = [];
+  for (const line of dataLines) {
+    // skip lines that look like page headers / dates
+    const joined = line.map(w=>w.text).join(' ').trim();
+    if (!joined) continue;
+    if (/^(date|tanggal|opening|closing)/i.test(joined)) continue;
+
+    const row = {};
+    COLUMNS.forEach(col => row[col] = '');
+    line.slice().sort((a,b)=>a.cx-b.cx).forEach(w=>{
+      let bestIdx = 0, bestDist = Infinity;
+      colCenters.forEach((c, idx)=>{
+        const d = Math.abs(w.cx - c);
+        if (d < bestDist) { bestDist = d; bestIdx = idx; }
+      });
+      const col = COLUMNS[bestIdx] || COLUMNS[COLUMNS.length-1];
+      row[col] = (row[col] ? row[col] + ' ' : '') + w.text;
+    });
+    // Only keep rows with some content
+    if (Object.values(row).some(v=>v.trim())) rows.push(row);
+  }
+
+  // If nothing parsed, fallback: one row per line in a single "Nama Barang" cell
+  if (rows.length === 0) {
+    return lines.filter(l=>l.map(w=>w.text).join(' ').trim()).map((line,i)=>({
+      NO: i+1, Nama Barang: line.map(w=>w.text).join(' '), Qty:'', Satuan:'', Stock Awal:'', Masuk:'', Stock Akhir:'', Keterangan:''
+    }));
+  }
+  return rows;
+}
+
+// ---------- Table actions ----------
+function addRow() {
+  const rows = getRowsFromDom();
+  rows.push({ NO:'', Nama Barang:'', Qty:'', Satuan:'', Stock Awal:'', Masuk:'', Stock Akhir:'', Keterangan:'' });
+  showTable(rows);
+}
+
+function removeRow(idx) {
+  const rows = getRowsFromDom();
+  rows.splice(idx, 1);
+  showTable(rows);
+}
+
+function clearTable() {
+  if (!confirm('Hapus semua data tabel?')) return;
+  tableBody.innerHTML = '<tr><td colspan="9" class="empty">Tabel dikosongkan.</td></tr>';
+  downloadBox.style.display = 'none';
+}
+
+function getRowsFromDom() {
+  const rows = [];
+  tableBody.querySelectorAll('tr').forEach(tr=>{
+    const inputs = tr.querySelectorAll('input');
+    if (!inputs.length) return;
+    const row = {};
+    COLUMNS.forEach((col, ci)=>{
+      if (col === 'NO') return;
+      row[col] = inputs[ci-1] ? inputs[ci-1].value : '';
+    });
+    rows.push(row);
+  });
+  return rows;
+}
+
+// ---------- Download ----------
+function downloadExcel() {
+  const rows = getRowsFromDom();
+  if (!rows.length) { alert('Tidak ada data untuk diunduh.'); return; }
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Stok Kedai');
+  XLSX.writeFile(wb, 'stok_kedai_hasil.xlsx');
+}
+
+function downloadCsv() {
+  const rows = getRowsFromDom();
+  if (!rows.length) { alert('Tidak ada data untuk diunduh.'); return; }
+  const lines = [COLUMNS.join(',')];
+  rows.forEach(r=>{
+    lines.push(COLUMNS.map(c=>'"'+String(r[c]||'').replace(/"/g,'""')+'"').join(','));
+  });
+  const blob = new Blob([lines.join('\n')], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='stok_kedai_hasil.csv'; a.click();
+  URL.revokeObjectURL(url);
+}
+
+function copyCsv() {
+  const rows = getRowsFromDom();
+  if (!rows.length) { alert('Tidak ada data.'); return; }
+  const lines = [COLUMNS.join('\t')];
+  rows.forEach(r=> lines.push(COLUMNS.map(c=>r[c]||'').join('\t')));
+  navigator.clipboard.writeText(lines.join('\n')).then(()=> alert('Disalin ke clipboard. Tempel ke Excel.'));
+}
+
+// Expose to HTML onclick
+window.runOcr = runOcr;
+window.addRow = addRow;
+window.removeRow = removeRow;
+window.clearTable = clearTable;
+window.downloadExcel = downloadExcel;
+window.downloadCsv = downloadCsv;
+window.copyCsv = copyCsv;
+window.updateCell = updateCell;
+</script>
+
+</body>
+</html>
