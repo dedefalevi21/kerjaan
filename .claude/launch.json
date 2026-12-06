@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "stok-ocr",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["serve", "stok-ocr-app", "-p", "3000"],
+      "port": 3000
+    }
+  ]
+}
