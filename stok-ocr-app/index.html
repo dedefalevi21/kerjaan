@@ -40,7 +40,15 @@
 
   .status { margin: 10px 0; font-size: 0.9rem; color: #64748b; min-height: 1.2em; }
   .status .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #1e3a8a; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 6px; vertical-align: middle; }
+  .status.error { color: #dc2626; font-weight: 600; }
   @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Loading overlay */
+  #ocrLoading { display: none; position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.55); backdrop-filter: blur(4px); align-items: center; justify-content: center; }
+  .ocr-loading-box { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); background: #fff; padding: 24px 32px; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.3); text-align: center; min-width: 280px; }
+  .ocr-loading-box .spinner { width: 24px; height: 24px; border-width: 3px; margin: 0 auto 12px; }
+  .ocr-loading-box p { margin: 6px 0 0; font-size: 0.95rem; color: #334155; }
+  .ocr-loading-box .pct { display: block; margin-top: 4px; font-size: 0.8rem; color: #1e3a8a; font-weight: 700; }
 
   table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
   th, td { border: 1px solid #cbd5e1; padding: 8px 6px; text-align: left; }
@@ -69,6 +77,15 @@
 <body>
 
 <div class="container">
+
+  <!-- Loading overlay -->
+  <div id="ocrLoading">
+    <div class="ocr-loading-box">
+      <div class="spinner"></div>
+      <p id="ocrLoadingMsg">Memuat model bahasa...</p>
+      <span class="pct" id="ocrLoadingPct">0%</span>
+    </div>
+  </div>
   <header>
     <h1>📒 Stok Kedai OCR</h1>
     <p>Ambil foto buku stok kedai → data ditulis otomatis → unduh sebagai Excel atau CSV</p>
@@ -198,6 +215,17 @@ let cameraStream = null;
 let currentCameraFacing = 'environment'; // 'environment' = rear, 'user' = front
 
 const COLUMNS = ['NO','Nama Barang','Qty','Satuan','Stock Awal','Masuk','Stock Akhir','Keterangan'];
+
+const ocrLoading = document.getElementById('ocrLoading');
+const ocrLoadingMsg = document.getElementById('ocrLoadingMsg');
+const ocrLoadingPct = document.getElementById('ocrLoadingPct');
+
+function showLoading(show, msg='Memproses...', pct=null) {
+  if (!ocrLoading) return;
+  ocrLoading.style.display = show ? 'flex' : 'none';
+  if (ocrLoadingMsg) ocrLoadingMsg.textContent = msg;
+  if (ocrLoadingPct) ocrLoadingPct.textContent = pct === null ? '' : pct + '%';
+}
 
 function setStatus(msg, loading=false) {
   status.innerHTML = loading ? '<span class="spinner"></span>'+msg : msg;
@@ -336,20 +364,39 @@ langSelect.addEventListener('change', async ()=>{
 
 async function runOcr() {
   if (!currentImage) { setStatus('Silakan unggah foto terlebih dahulu.'); return; }
-  setStatus('Memulai OCR...', true);
+
+  // Tampilkan overlay loading
+  showLoading(true, 'Memuat model bahasa...', '0%');
   btnReOcr.disabled = true;
+
   try {
+    // Simulasi progress: 0-10% untuk loading model
+    for (let i = 1; i <= 10; i++) {
+      await new Promise(r => setTimeout(r, 100));
+      showLoading(true, 'Memuat model bahasa...', `${i*10}%`);
+    }
+
+    // Inisialisasi worker
     const worker = await initWorker();
+
+    // Progres membaca teks
+    showLoading(true, 'Membaca teks dari foto...', '10%');
     const res = await worker.recognize(currentImage);
+
+    // Progres selesai
+    showLoading(true, 'Memproses hasil OCR...', '90%');
     originalOcrWords = res.data.words || [];
     const table = parseTableFromWords(originalOcrWords);
     showTable(table);
-    setStatus(`OCR selesai. ${table.length} baris terdeteksi. Silakan periksa dan edit sebelum unduh.`);
+    setStatus(`OCR selesai. ${table.length} baris terdeteksi. Silakan periksa dan edit sebelum unduh.`, false);
+
   } catch (err) {
     console.error(err);
-    setStatus('Gagal menjalankan OCR: ' + err.message);
+    setStatus('Gagal menjalankan OCR: ' + err.message, true);
+    showLoading(false, 'Gagal OCR', '100%');
   } finally {
     btnReOcr.disabled = false;
+    showLoading(false, 'Siap', '100%');
   }
 }
 
