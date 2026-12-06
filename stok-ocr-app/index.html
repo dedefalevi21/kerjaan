@@ -345,7 +345,11 @@ async function initWorker() {
   if (tesseractWorker) return tesseractWorker;
   tesseractWorker = Tesseract.createWorker({
     logger: m => {
-      if (m.status === 'recognizing text') setStatus('Sedang membaca teks... (' + Math.round(m.progress*100) + '%)', true);
+      if (m.status === 'recognizing text') {
+        showLoading(true, 'Membaca teks dari foto...', Math.round(m.progress * 100));
+      } else if (m.status === 'recognizing text error') {
+        showLoading(false, 'Gagal membaca teks', '100%');
+      }
     }
   });
   await tesseractWorker.load();
