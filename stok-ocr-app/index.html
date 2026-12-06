@@ -17,7 +17,13 @@
 
   .upload-area { border: 2px dashed #cbd5e1; border-radius: 10px; padding: 30px 20px; text-align: center; margin-bottom: 15px; background: #f8fafc; cursor: pointer; transition: border 0.2s; }
   .upload-area:hover { border-color: #1e3a8a; }
-  .upload-area input[type="file"] { display: none; }
+  .upload-area input[type="file"] {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    cursor: pointer;
+  }
   .upload-btn { display: inline-block; background: #1e3a8a; color: #fff; padding: 10px 22px; border-radius: 6px; font-weight: 600; margin-bottom: 10px; }
   .hint { color: #64748b; font-size: 0.9rem; margin-top: 8px; }
 
@@ -50,6 +56,14 @@
 
   .warning { background: #fef3c7; border: 1px solid #f59e0b; color: #92400e; padding: 10px 14px; border-radius: 6px; margin-bottom: 15px; font-size: 0.9rem; }
   .lang-select { padding: 6px 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 0.9rem; }
+
+  #previewImg img {
+    display: block;
+    max-width: 100%;
+    max-height: 300px;
+  }
+
+  debug-box { display: block; margin-top: 10px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; font-family: monospace; font-size: 0.8rem; color: #334155; white-space: pre-wrap; max-height: 200px; overflow-y: auto; padding: 10px; }
 </style>
 </head>
 <body>
@@ -61,8 +75,25 @@
   </header>
 
   <div class="card">
-    <h2>1. Unggah Foto Buku Stok</h2>
-    <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+    <h2>1. Ambil / Unggah Foto Buku Stok</h2>
+
+    <!-- Camera Preview Section -->
+    <div id="cameraSection" style="display:none; margin-bottom:15px;">
+      <video id="cameraVideo" autoplay playsinline style="width:100%; max-height:400px; background:#000; border-radius:8px;"></video>
+      <div style="display:flex; gap:10px; margin-top:10px; flex-wrap:wrap;">
+        <button class="primary" id="btnCapture" onclick="capturePhoto()">📸 Ambil Foto</button>
+        <button class="secondary" id="btnStopCamera" onclick="stopCamera()">⏹️ Tutup Kamera</button>
+        <button class="secondary" id="btnSwitchCamera" onclick="switchCamera()">🔄 Ganti Kamera</button>
+      </div>
+      <div class="hint">Kamera digunakan langsung di browser. Foto tidak diunggah ke server.</div>
+    </div>
+
+    <div class="actions" style="margin-bottom:15px;">
+      <button class="primary" id="btnStartCamera" onclick="startCamera()">📷 Buka Kamera</button>
+      <button class="secondary" onclick="document.getElementById('fileInput').click()">📁 Pilih dari Galeri</button>
+    </div>
+
+    <div class="upload-area" id="uploadArea">
       <div class="upload-btn">📁 Pilih Foto</div>
       <input type="file" id="fileInput" accept="image/*" capture="environment">
       <div class="hint">Atau seret foto ke area ini. Dukungan: JPG, PNG, WebP. Semua proses OCR dilakukan di browser Anda, foto tidak keluar dari komputer/HP.</div>
@@ -92,6 +123,8 @@
       <button class="danger" onclick="clearTable()">🗑️ Kosongkan Tabel</button>
     </div>
     <div id="status" class="status">Siap. Silakan unggah foto terlebih dahulu.</div>
+
+    <debug-box id="rawOcrText">Teks mentah akan ditampilkan di sini setelah OCR selesai...</debug-box>
 
     <div style="overflow-x:auto;">
       <table id="resultTable">
@@ -129,22 +162,125 @@
 const fileInput = document.getElementById('fileInput');
 const uploadArea = document.getElementById('uploadArea');
 const previewImg = document.getElementById('imgPreview');
-const previewContainer = document.getElementById('previewImg');
 const status = document.getElementById('status');
 const btnReOcr = document.getElementById('btnReOcr');
 const langSelect = document.getElementById('langSelect');
 const tableBody = document.getElementById('tableBody');
 const downloadBox = document.getElementById('downloadBox');
 
+// Handle file input change (for both upload area click and direct file selection)
+fileInput.addEventListener('change', (e) => {
+  handleFiles(e.target.files);
+});
+
+// Drag & drop support
+uploadArea.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  uploadArea.style.borderColor = '#1e3a8a';
+  uploadArea.style.background = '#eef2ff';
+});
+uploadArea.addEventListener('dragleave', (e) => {
+  e.preventDefault();
+  uploadArea.style.borderColor = '#cbd5e1';
+  uploadArea.style.background = '#f8fafc';
+});
+uploadArea.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadArea.style.borderColor = '#cbd5e1';
+  uploadArea.style.background = '#f8fafc';
+  handleFiles(e.dataTransfer.files);
+});
+
 let currentImage = null;
 let tesseractWorker = null;
 let originalOcrWords = []; // {text, bbox:[x0,y0,x1,y1]}
+let cameraStream = null;
+let currentCameraFacing = 'environment'; // 'environment' = rear, 'user' = front
 
 const COLUMNS = ['NO','Nama Barang','Qty','Satuan','Stock Awal','Masuk','Stock Akhir','Keterangan'];
 
-// ---------- UI Helpers ----------
 function setStatus(msg, loading=false) {
   status.innerHTML = loading ? '<span class="spinner"></span>'+msg : msg;
+}
+
+// ---------- Camera Functions ----------
+async function startCamera() {
+  try {
+    setStatus('Meminta izin kamera...', true);
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(t => t.stop());
+    }
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: currentCameraFacing, width: { ideal: 1920 }, height: { ideal: 1080 } }
+    });
+    const video = document.getElementById('cameraVideo');
+    video.srcObject = cameraStream;
+    document.getElementById('cameraSection').style.display = 'block';
+    document.getElementById('btnStartCamera').style.display = 'none';
+    setStatus('Kamera aktif. Arahkan ke buku stok, lalu klik "Ambil Foto".');
+  } catch (err) {
+    console.error(err);
+    setStatus('Gagal membuka kamera: ' + err.message + '. Gunakan "Pilih dari Galeri" sebagai alternatif.');
+    alert('Tidak bisa akses kamera: ' + err.message + '\n\nPastikan:\n- Menggunakan HTTPS atau localhost\n- Memberikan izin kamera di browser\n- Perangkat memiliki kamera');
+  }
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(t => t.stop());
+    cameraStream = null;
+  }
+  document.getElementById('cameraSection').style.display = 'none';
+  document.getElementById('btnStartCamera').style.display = 'inline-block';
+  setStatus('Kamera ditutup. Siap untuk foto baru.');
+}
+
+async function switchCamera() {
+  currentCameraFacing = currentCameraFacing === 'environment' ? 'user' : 'environment';
+  if (cameraStream) {
+    await startCamera(); // restart with new facing mode
+  }
+}
+
+function capturePhoto() {
+  const video = document.getElementById('cameraVideo');
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+
+  currentImage = dataUrl;
+  previewImg.src = currentImage;
+  previewImg.style.display = 'block';
+  document.getElementById('previewImg').style.display = 'block';
+
+  stopCamera();
+  document.getElementById('btnReOcr').disabled = false;
+
+  // Auto-run OCR after capture
+  setStatus('Foto diambil. Menjalankan OCR...', true);
+  runOcr();
+}
+
+function handleFiles(files) {
+  if (!files.length) return;
+  const f = files[0];
+  if (!f.type.startsWith('image/')) { alert('Harap pilih file gambar.'); return; }
+  const reader = new FileReader();
+  reader.onload = (ev)=>{
+    currentImage = ev.target.result;
+    previewImg.src = currentImage;
+    previewImg.style.display = 'block';
+    document.getElementById('previewImg').style.display = 'block';
+    document.getElementById('btnReOcr').disabled = false;
+
+    // Auto-run OCR after upload
+    setStatus('Foto diunggah. Menjalankan OCR...', true);
+    runOcr();
+  };
+  reader.readAsDataURL(f);
 }
 
 function showTable(rows) {
@@ -162,7 +298,7 @@ function showTable(rows) {
         const val = row[col] || '';
         return `<td><input data-row="${i}" data-col="${col}" value="${escapeHtml(val)}" onchange="updateCell(this)"></td>`;
       }).join('')}
-      <td class="actions-col"><button class="danger" style="padding:4px 8px;font-size:0.8rem;" onclick="removeRow(${i})">×</button></td>
+      <td class="actions-col"><button class="danger" style="padding:4px 8px;font-size:0.8rem;" onclick="removeRow(${i})">x</button></td>
     `;
     tableBody.appendChild(tr);
   });
@@ -170,37 +306,13 @@ function showTable(rows) {
 }
 
 function escapeHtml(t) {
-  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":"&#39;"}[c]));
+  return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'":"&#39;"}[c]));
 }
 
 function updateCell(el) {
   // in-place edit already updates value; we just read from DOM on download
 }
 
-// ---------- Upload ----------
-uploadArea.addEventListener('dragover', (e)=>{ e.preventDefault(); uploadArea.style.borderColor='#1e3a8a'; });
-uploadArea.addEventListener('dragleave', ()=>{ uploadArea.style.borderColor='#cbd5e1'; });
-uploadArea.addEventListener('drop', (e)=>{ e.preventDefault(); uploadArea.style.borderColor='#cbd5e1'; handleFiles(e.dataTransfer.files); });
-
-fileInput.addEventListener('change', (e)=> handleFiles(e.target.files));
-
-function handleFiles(files) {
-  if (!files.length) return;
-  const f = files[0];
-  if (!f.type.startsWith('image/')) { alert('Harap pilih file gambar.'); return; }
-  const reader = new FileReader();
-  reader.onload = (ev)=>{
-    currentImage = ev.target.result;
-    previewImg.src = currentImage;
-    previewContainer.style.display = 'block';
-    btnReOcr.disabled = false;
-    setStatus('Foto siap. Klik "Proses OCR" untuk membaca data.');
-    downloadBox.style.display = 'none';
-  };
-  reader.readAsDataURL(f);
-}
-
-// ---------- OCR ----------
 async function initWorker() {
   if (tesseractWorker) return tesseractWorker;
   tesseractWorker = Tesseract.createWorker({
@@ -245,31 +357,85 @@ async function runOcr() {
 function parseTableFromWords(words) {
   if (!words.length) return [];
 
-  // 1. Sort words by center-Y then center-X
+  // Tampilkan teks mentah hasil OCR untuk debugging
+  const rawDiv = document.getElementById('rawOcrText');
+  if (rawDiv) {
+    const lines = [];
+    const sorted = [...words].sort((a,b) => {
+      const dy = ((a.bbox[1]+a.bbox[3])/2) - ((b.bbox[1]+b.bbox[3])/2);
+      if (Math.abs(dy) < 10) return ((a.bbox[0]+a.bbox[2])/2) - ((b.bbox[0]+b.bbox[2])/2);
+      return dy;
+    });
+    let cur = [];
+    let lastCy = null;
+    for (const w of sorted) {
+      const cy = (w.bbox[1]+w.bbox[3])/2;
+      if (lastCy === null || Math.abs(cy - lastCy) < 12) {
+        cur.push(w.text);
+        lastCy = cy;
+      } else {
+        lines.push(cur.join(' '));
+        cur = [w.text];
+        lastCy = cy;
+      }
+    }
+    if (cur.length) lines.push(cur.join(' '));
+    rawDiv.textContent = lines.join('\n');
+  }
+
   const sorted = words.map(w => {
     const [x0,y0,x1,y1] = w.bbox;
     return { text: w.text, x0, y0, x1, y1, cx: (x0+x1)/2, cy: (y0+y1)/2 };
   }).sort((a,b) => {
     const dy = a.cy - b.cy;
-    if (Math.abs(dy) < 12) return a.cx - b.cx;
+    if (Math.abs(dy) < 10) return a.cx - b.cx;
     return dy;
   });
 
-  // 2. Cluster into lines by cy proximity
   const lines = [];
   let cur = [];
   let lastCy = null;
   for (const w of sorted) {
-    if (lastCy === null || Math.abs(w.cy - lastCy) < 14) {
+    const cy = (w.bbox[1]+w.bbox[3])/2;
+    if (lastCy === null || Math.abs(cy - lastCy) < 12) {
       cur.push(w);
-      lastCy = w.cy;
+      lastCy = cy;
     } else {
-      lines.push(cur); cur=[w]; lastCy = w.cy;
+      lines.push(cur);
+      cur = [w];
+      lastCy = cy;
     }
   }
   if (cur.length) lines.push(cur);
 
-  // 3. Detect header line: line containing 'Nama' or 'Barang' or 'Stock'
+  // Cluster X positions for column detection
+  const allX = sorted.map(w => w.cx);
+  if (allX.length === 0) return [];
+
+  const xs = [...allX].sort((a,b)=>a-b);
+  const colClusters = [];
+  let curCluster = [xs[0]];
+  for (let i=1;i<xs.length;i++) {
+    if (xs[i] - curCluster[curCluster.length-1] < 40) {
+      curCluster.push(xs[i]);
+    } else {
+      colClusters.push(curCluster);
+      curCluster = [xs[i]];
+    }
+  }
+  if (curCluster.length) colClusters.push(curCluster);
+
+  // Ensure we have a reasonable number of columns (8 is typical)
+  let colCenters = colClusters.map(g => g.reduce((s,v)=>s+v,0)/g.length);
+  if (colCenters.length < 3 || colCenters.length > 12) {
+    const minX = Math.min(...sorted.map(w=>w.x0));
+    const maxX = Math.max(...sorted.map(w=>w.x1));
+    const step = (maxX - minX) / 8;
+    colCenters = [];
+    for (let i=0;i<8;i++) colCenters.push(minX + step*(i+0.5));
+  }
+
+  // Detect header row (optional)
   let headerLineIdx = -1;
   for (let i=0;i<lines.length;i++) {
     const joined = lines[i].map(w=>w.text).join(' ').toLowerCase();
@@ -278,43 +444,18 @@ function parseTableFromWords(words) {
     }
   }
 
-  // Determine column X-centers from header
-  let colCenters = [];
-  if (headerLineIdx >= 0) {
-    const hwords = lines[headerLineIdx].slice().sort((a,b)=>a.cx-b.cx);
-    // Merge nearby header words into column labels
-    const headers = [];
-    let curH = [];
-    let lastCx = null;
-    for (const w of hwords) {
-      if (lastCx === null || Math.abs(w.cx - lastCx) < 60) {
-        curH.push(w); lastCx = w.cx;
-      } else {
-        headers.push(curH); curH=[w]; lastCx = w.cx;
-      }
-    }
-    if (curH.length) headers.push(curH);
-    colCenters = headers.map(g => g.reduce((s,w)=>s+w.cx,0)/g.length);
-  } else {
-    // Fallback: estimate 8 equal columns across width
-    const maxX = Math.max(...sorted.map(w=>w.x1));
-    const minX = Math.min(...sorted.map(w=>w.x0));
-    const step = (maxX - minX) / 8;
-    for (let i=0;i<8;i++) colCenters.push(minX + step*(i+0.5));
-  }
-
-  // 4. Assign data lines to columns
   const dataLines = headerLineIdx >= 0 ? lines.slice(headerLineIdx+1) : lines;
   const rows = [];
+
   for (const line of dataLines) {
-    // skip lines that look like page headers / dates
     const joined = line.map(w=>w.text).join(' ').trim();
     if (!joined) continue;
     if (/^(date|tanggal|opening|closing)/i.test(joined)) continue;
 
     const row = {};
     COLUMNS.forEach(col => row[col] = '');
-    line.slice().sort((a,b)=>a.cx-b.cx).forEach(w=>{
+    const lineSorted = [...line].sort((a,b)=>a.cx-b.cx);
+    lineSorted.forEach(w=>{
       let bestIdx = 0, bestDist = Infinity;
       colCenters.forEach((c, idx)=>{
         const d = Math.abs(w.cx - c);
@@ -323,11 +464,10 @@ function parseTableFromWords(words) {
       const col = COLUMNS[bestIdx] || COLUMNS[COLUMNS.length-1];
       row[col] = (row[col] ? row[col] + ' ' : '') + w.text;
     });
-    // Only keep rows with some content
     if (Object.values(row).some(v=>v.trim())) rows.push(row);
   }
 
-  // If nothing parsed, fallback: one row per line in a single "Nama Barang" cell
+  // Fallback: one row per line if no data rows found
   if (rows.length === 0) {
     return lines.filter(l=>l.map(w=>w.text).join(' ').trim()).map((line,i)=>({
       NO: i+1, Nama Barang: line.map(w=>w.text).join(' '), Qty:'', Satuan:'', Stock Awal:'', Masuk:'', Stock Akhir:'', Keterangan:''
@@ -401,7 +541,6 @@ function copyCsv() {
   navigator.clipboard.writeText(lines.join('\n')).then(()=> alert('Disalin ke clipboard. Tempel ke Excel.'));
 }
 
-// Expose to HTML onclick
 window.runOcr = runOcr;
 window.addRow = addRow;
 window.removeRow = removeRow;
@@ -410,6 +549,10 @@ window.downloadExcel = downloadExcel;
 window.downloadCsv = downloadCsv;
 window.copyCsv = copyCsv;
 window.updateCell = updateCell;
+window.startCamera = startCamera;
+window.stopCamera = stopCamera;
+window.switchCamera = switchCamera;
+window.capturePhoto = capturePhoto;
 </script>
 
 </body>
